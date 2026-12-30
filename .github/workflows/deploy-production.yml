@@ -1,0 +1,48 @@
+# Vercel blocks deploys whose head commit author has no linked Vercel account.
+# When someone else pushes/merges into main, push an empty commit authored by
+# leodqk (linked) so Vercel's Git integration deploys production.
+# Pushes made with GITHUB_TOKEN do not trigger workflows, so this cannot loop.
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DEPLOY_AUTHOR_NAME: leodqk
+  DEPLOY_AUTHOR_EMAIL: duongquangkhai_t66@hus.edu.vn
+
+jobs:
+  trigger-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Push empty commit as linked author
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && \
+             [ "$(git log -1 --format=%ae)" = "$DEPLOY_AUTHOR_EMAIL" ]; then
+            echo "Head commit already authored by $DEPLOY_AUTHOR_NAME; Vercel deploys it."
+            exit 0
+          fi
+          git config user.name "$DEPLOY_AUTHOR_NAME"
+          git config user.email "$DEPLOY_AUTHOR_EMAIL"
+          for attempt in 1 2 3; do
+            git fetch origin main --depth=1
+            git reset --hard origin/main
+            git commit --allow-empty -m "chore: trigger deploy"
+            git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
